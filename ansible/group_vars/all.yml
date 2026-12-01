@@ -1,0 +1,6 @@
+---
+app_image: "ghcr.io/kadr1a/devops-ci-app"
+app_tag: "adf6ffa39930172e367f0d7d597b00d23311d8da"
+app_container_name: "devops-ci-app"
+app_host_port: 5000
+app_internal_port: 5000
