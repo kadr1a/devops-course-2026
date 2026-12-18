@@ -1,131 +1,154 @@
 # Server Setup Documentation
 
-## 1. Server Overview
+## 1. Virtual Machine Specifications
 
-The project uses an Ubuntu Server virtual machine running in UTM on an Apple Silicon Mac.
+- Virtual machine name: `devops-vm`
+- Virtualization software: UTM 4.6.5
+- Operating system: Ubuntu Server 24.04.5 LTS
+- Architecture: ARM64
+- CPU: 2 cores
+- RAM: 2048 MB
+- Disk: 25 GB, dynamically allocated
+- Hostname: `devops-vm`
+- Host-only IP address: `192.168.128.2`
 
-- Operating system: Ubuntu Server 24.04 LTS
-- Architecture: ARM64 (`aarch64`)
-- VM hostname: `devops-vm`
-- VM IP address: `192.168.64.4`
-- SSH port: `22`
-- HTTP port: `80`
+## 2. Network Interfaces
 
-## 2. Project Location
+The virtual machine uses two network interfaces:
 
-The Ansible project is located in the `ansible/` directory of the `devops-course-2026` repository.
+| Interface | Network type | IP address | Purpose |
+|---|---|---|---|
+| `enp0s1` | Shared Network (NAT) | `10.0.2.15/24` | Internet access |
+| `enp0s2` | Host-only | `192.168.128.2/24` | Communication between Mac and VM |
 
-The project is managed from the macOS host. The Ubuntu VM is the managed node.
+The Mac host-only address is `192.168.128.1`.
 
-## 3. Control Node and Managed Node
+The hostname `devops.local` is mapped to `192.168.128.2`
+in the macOS `/etc/hosts` file.
 
-**Control node:**
-- MacBook Air (Apple Silicon)
-- macOS
-- Ansible installed through Homebrew
-- SSH private key stored locally at `~/.ssh/devops_vm`
+The Ubuntu `/etc/hosts` file maps
+`127.0.1.1` to `devops-vm.devops.local` and `devops-vm`.
 
-**Managed node:**
-- Ubuntu Server 24.04 LTS
-- Host alias: `devops-vm`
-- Address: `192.168.64.4`
+## 3. Port Forwarding
 
-## 4. Inventory
+UTM uses port forwarding for SSH access through the NAT interface.
 
-The project uses two inventory files:
+- Protocol: TCP
+- Host address: `127.0.0.1`
+- Host port: `2222`
+- Guest address: `10.0.2.15`
+- Guest port: `2222`
 
-- `inventory/bootstrap.ini` — initial configuration using the `student` account.
-- `inventory/prod.ini` — normal configuration using the dedicated `devops` account.
+SSH is configured to listen on port `2222`.
 
-Production inventory uses SSH key authentication.
+## 4. Accounts, Groups and Authentication
 
-## 5. Accounts and Access
+The VM has the following accounts:
 
-**Bootstrap account:**
-- Username: `student`
-- Used for initial provisioning.
+- `student` — initial administrative account.
+- `devops` — dedicated account for administration.
 
-**Production account:**
-- Username: `devops`
-- Used for regular Ansible deployments.
-- SSH public key authentication.
-- Passwordless sudo for automation.
+The `devops` account belongs to the `sudo` group.
 
-SSH password authentication and root login are disabled.
+SSH authentication uses an Ed25519 public key.
 
-Passwords and private SSH keys are not stored in this documentation.
+The private key is stored on the macOS host at:
 
-## 6. Ansible Roles
+`~/.ssh/devops_vm`
+
+The public key is installed in:
+
+`/home/devops/.ssh/authorized_keys`
+
+SSH directory permissions:
+
+- `.ssh`: `700`
+- `authorized_keys`: `600`
+
+Root SSH login and password authentication are disabled.
+
+## 5. SSH Configuration
+
+SSH server configuration is stored in:
+
+`/etc/ssh/sshd_config.d/99-hardening.conf`
+
+Security settings:
+
+| Setting | Value |
+|---|---|
+| Port | `2222` |
+| PermitRootLogin | `no` |
+| PasswordAuthentication | `no` |
+| PubkeyAuthentication | `yes` |
+| PermitEmptyPasswords | `no` |
+| MaxAuthTries | `3` |
+| LoginGraceTime | `30` |
+| AllowUsers | `devops` |
+| X11Forwarding | `no` |
+| ClientAliveInterval | `300` |
+| ClientAliveCountMax | `2` |
+
+The SSH configuration is validated with `sshd -t`.
+
+## 6. Firewall Policy and Rules
+
+The VM uses UFW.
+
+Default policies:
+
+- Incoming traffic: `deny`
+- Outgoing traffic: `allow`
+- Routed traffic: `deny`
+
+Configured incoming rules:
+
+| Port | Protocol | Action | Purpose |
+|---|---|---|---|
+| 80 | TCP | ALLOW | HTTP |
+| 443 | TCP | ALLOW | HTTPS |
+| 2222 | TCP | LIMIT | SSH with rate limiting |
+
+The firewall blocks unapproved incoming connections.
+
+UFW logs blocked traffic, which can be inspected in `/var/log/ufw.log`.
+
+## 7. VM Snapshots
+
+The following snapshots are required:
+
+- `01-clean-install` — initial Ubuntu Server installation.
+- `02-keys-configured` — SSH key authentication configured.
+- `03-ssh-hardened` — SSH security settings applied.
+
+Snapshots provide restore points for the virtual machine.
+
+## 8. Ansible Project
+
+The Ansible project is located in the `ansible/` directory.
+
+The macOS host acts as the control node, and the Ubuntu VM is the managed node.
+
+Inventory files:
+
+- `inventory/bootstrap.ini` — initial configuration using `student`.
+- `inventory/prod.ini` — regular configuration using `devops`.
 
 The main playbook is `ansible/site.yml`.
 
-It applies the following roles:
+Additional playbooks:
 
-- `base` — checks the operating system and architecture, installs required packages and Docker Engine.
-- `ssh` — creates the automation account, configures SSH access and firewall rules.
-- `nginx` — installs Nginx and configures it as a reverse proxy.
-- `app` — pulls the application image, starts the Docker container and checks application health.
+- `verify.yml` — read-only configuration and application checks.
 
-## 7. Application Deployment
+## 9. Application Deployment
 
-The application image is stored in GitHub Container Registry (GHCR):
+The application image is stored in GitHub Container Registry:
 
 `ghcr.io/kadr1a/devops-ci-app`
 
-The deployed image tag is the full Git commit SHA:
-
-`adf6ffa39930172e367f0d7d597b00d23311d8da`
-
-The Docker container is named `devops-ci-app`.
+The application is deployed in a Docker container named `devops-ci-app`.
 
 - Container port: `5000`
 - Host binding: `127.0.0.1:5000`
 - Public HTTP access: port `80` through Nginx
 - Health endpoint: `/health`
-
-The application is available at:
-
-`http://192.168.64.4/`
-
-Health check:
-
-`http://192.168.64.4/health`
-
-## 8. Initial Provisioning
-
-Initial provisioning is performed from the `ansible/` directory:
-
-```bash
-ansible-playbook -i inventory/bootstrap.ini site.yml --ask-pass --ask-become-pass
-```
-
-This command uses the bootstrap account to configure the VM and create the production automation account.
-
-## 9. Regular Deployment
-
-After initial provisioning, deployments use the production inventory configured in `ansible.cfg`:
-
-```bash
-ansible-playbook site.yml
-```
-
-The playbook configures the server, Nginx and application container.
-
-## 10. Ansible Verification and Audit
-
-A read-only audit is available in `ansible/verify.yml`.
-
-Run it from the `ansible/` directory:
-
-```bash
-ansible-playbook verify.yml
-```
-
-The audit checks:
-
-- Effective SSH configuration.
-- Disabled password authentication and root login.
-- Docker container existence and running state.
-- Direct application health response.
-
-The audit does not change server configuration. Successful execution should
