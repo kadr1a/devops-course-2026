@@ -129,3 +129,18 @@ The audit checks:
 - Direct application health response.
 
 The audit does not change server configuration. Successful execution should
+
+## 9. Контейнеризация: Docker и Docker Compose
+
+- Docker Engine: 29.10.1 (linux/arm64).
+- Docker Compose: v5.8.1.
+- Пользователь `devops` входит в группы `sudo` и `docker`.
+- Проект приложения на сервере: `/home/devops/app`.
+- Переменные окружения хранятся в `/home/devops/app/.env`; права файла — `600`. Секреты в Git не добавляются.
+- Docker Compose запускает два сервиса: `app` и `db`.
+- Сеть Compose: `app_backend`.
+- Именованный том PostgreSQL: `app_db_data`.
+- Приложение доступно на сервере только через `127.0.0.1:5000`.
+- PostgreSQL использует внутренний порт `5432`, который не опубликован на хост.
+- Nginx проксирует HTTPS-запросы `https://devops.local/app/` на `http://127.0.0.1:5000/`.
+- Для приложения настроена проверка `/health`; состояние БД проверяется через Docker healthcheck.

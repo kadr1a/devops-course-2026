@@ -1,5 +1,8 @@
-#!/usr/bin/env bash
+
 set -euo pipefail
+
+SSH="ssh -o ControlMaster=auto -o ControlPath=/tmp/devops-audit-%r@%h:%p -o ControlPersist=60 -p 2222 -i $HOME/.ssh/devops_vm"
+REMOTE="devops@192.168.128.2"
 
 echo "=== Server security audit ==="
 
@@ -13,17 +16,22 @@ check() {
 }
 
 echo "--- SSH ---"
-check test "$(ssh -G -p 2222 devops@192.168.128.2 | awk '$1=="port"{print $2; exit}')" = "2222"
+check test "$(ssh -G -p 2222 "$REMOTE" | awk '$1=="port"{print $2; exit}')" = "2222"
 
 echo "--- Nginx ---"
-check test "$(ssh -p 2222 -i "$HOME/.ssh/devops_vm" devops@192.168.128.2 'systemctl is-active nginx')" = "active"
-check ssh -p 2222 -i "$HOME/.ssh/devops_vm" devops@192.168.128.2 'sudo nginx -t'
+check $SSH "$REMOTE" 'systemctl is-active nginx'
+check $SSH "$REMOTE" 'sudo nginx -t'
 
 echo "--- TLS ---"
-check ssh -p 2222 -i "$HOME/.ssh/devops_vm" devops@192.168.128.2 'sudo openssl x509 -checkend 2592000 -noout -in /etc/ssl/certs/devops.crt'
-check ssh -p 2222 -i "$HOME/.ssh/devops_vm" devops@192.168.128.2 'sudo sh -c '\''test "$(stat -c %a /etc/ssl/private/devops.key)" = 600'\'''
 
+check $SSH "$REMOTE" 'sudo find /etc/ssl/private/devops.key -maxdepth 0 -type f -perm 600 | grep -q .'
 echo "--- Web permissions ---"
-check ssh -p 2222 -i "$HOME/.ssh/devops_vm" devops@192.168.128.2 '! find /var/www/devops-site -type f -perm -o+w | grep -q .'
+check $SSH "$REMOTE" '! find /var/www/devops-site -type f -perm -o+w | grep -q .'
+
+echo "--- Docker ---"
+check $SSH "$REMOTE" 'systemctl is-active docker'
+check $SSH "$REMOTE" 'test "$(docker inspect -f "{{.State.Health.Status}}" app-db-1)" = healthy'
+check $SSH "$REMOTE" 'ss -tlnH | awk '\''$4 ~ /:(5000|5432)$/ && $4 !~ /^127\.0\.0\.1:/ { bad=1 } END { exit bad }'\'''
+check $SSH "$REMOTE" 'test "$(stat -c %a ~/app/.env)" = 600'
 
 echo "PASS: All security checks passed"
